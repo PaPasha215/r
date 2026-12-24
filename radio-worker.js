@@ -8,7 +8,7 @@ self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 async function range(id,start,end,signal){
  const [url]=files[id];
- const res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',headers:{Range:'bytes='+start+'-'+end},signal});
+ const res=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Range:'bytes='+start+'-'+end},signal});
  const header=res.headers.get('Content-Range');
  const parts=header&&/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(header);
  const total=files[id][1]||Number(parts?.[3]);
