@@ -162,6 +162,13 @@ async function range(id,start,end,signal,replica=""){
  files[id][1]=total;
  return res;
 }
+async function primeAudio(id,end,signal){
+ const mirror=audioReplica(id);
+ if(!mirror)return range(id,0,end,signal);
+ // If initial fragments cannot be reached, try the verified complete MP3.
+ try{return await range(id,0,end,signal,mirror)}
+ catch(e){if(signal.aborted)throw e;return range(id,0,end,signal)}
+}
 async function prime(id,urgent=false){
  if(memory.has(id)){const b=memory.get(id);memory.delete(id);memory.set(id,b);return;}
  if(pending.has(id))return pending.get(id);
@@ -170,7 +177,7 @@ async function prime(id,urgent=false){
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8500);
   try{
    if(await loadHead(id))return;
-   const response=await range(id,0,Math.min(limit,files[id][1]||limit)-1,abort.signal);
+   const response=await primeAudio(id,Math.min(limit,files[id][1]||limit)-1,abort.signal);
    const bytes=new Uint8Array(await response.arrayBuffer());
    if(bytes.length!==Math.min(limit,files[id][1]))return;
    if(releases[id]&&await hash(bytes.slice(0,32768))!==releases[id][3])return;
@@ -226,7 +233,7 @@ self.addEventListener('fetch',e=>{
 });
 // Offline interface
 if(self.registration.scope.includes('/r/')){
- const root=self.registration.scope,key='pirate-shell-d17e6c78850cc589',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=1325bdcccd"].map(path=>new URL(path,root).href);
+ const root=self.registration.scope,key='pirate-shell-cb7c1e45874bdef3',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=bd15b1fec1"].map(path=>new URL(path,root).href);
  self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(key);
   await cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})));
