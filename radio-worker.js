@@ -7,13 +7,45 @@ for(const [key,[size,digest,skip]] of Object.entries(copies)){
 }
 const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
 const tails=new WeakMap();
+const primary='https://papasha215.github.io/r/',standby='https://radio.bridgecommander.dev/r/';
+const staticCopy='https://cdn.jsdelivr.net/gh/PaPasha215/r@f23be60a5877a6181f58fa932d34de499ca74390/';
+const hosts=self.registration.scope===standby?[standby,primary,staticCopy]:[primary,standby,staticCopy];
+const cooldown=new Map();
+function orderedHosts(){
+ const now=Date.now();
+ return [...hosts].sort((a,b)=>Number(cooldown.get(a)>now)-Number(cooldown.get(b)>now));
+}
 async function loadHead(id){
  if(!Object.hasOwn(copies,id))return false;
+ const list=orderedHosts(),controllers=list.map(()=>new AbortController());
+ let won=false;
+ const attempts=list.map(async(host,index)=>{
+  const ctrl=controllers[index];
+  if(index)await new Promise(ok=>setTimeout(ok,index*320));
+  if(won)return false;
+  const success=await readHead(id,host,ctrl,()=>{
+    if(won)return false;
+    won=true;
+    cooldown.delete(host);
+    controllers.forEach(c=>{if(c!==ctrl)c.abort()});
+    return true;
+  });
+  if(!success&&!won)cooldown.set(host,Date.now()+45000);
+  return success;
+ });
+ return new Promise(resolve=>{
+  let left=attempts.length;
+  const done=ok=>{if(ok)resolve(true);else if(!--left)resolve(false)};
+  attempts.forEach(a=>a.then(done,()=>done(false)));
+ });
+}
+async function readHead(id,host,ctrl,claim){
+ if(!Object.hasOwn(copies,id))return false;
  const [size,digest,skip,first]=copies[id];
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),6000);
+ const timer=setTimeout(()=>ctrl.abort(),2600);
  let keep=false;
  try{
-  const r=await fetch('https://papasha215.github.io/r/first-v1/'+digest+'.bin',{priority:'high',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
+  const r=await fetch(host+'first-v1/'+digest+'.bin',{priority:'high',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
   if(r.status!==200||!r.body)return false;
   const data=new Uint8Array(Math.min(skip?163840:limit,size)),reader=r.body.getReader();
   let offset=0;
@@ -26,7 +58,7 @@ async function loadHead(id){
   }
   await read(Math.min(32768,data.length));
   const head=data.slice(0,32768);
-  if(await hash(head)!==first)return false;
+  if(await hash(head)!==first||!claim())return false;
   files[id][1]=size;
   while(memory.size>=10)memory.delete(memory.keys().next().value);
   memory.set(id,head);
@@ -147,7 +179,7 @@ self.addEventListener('fetch',e=>{
 });
 // Offline interface
 if(self.registration.scope.includes('/r/')){
- const root=self.registration.scope,key='pirate-shell-150d0890f3861a50',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=762ef36170"].map(path=>new URL(path,root).href);
+ const root=self.registration.scope,key='pirate-shell-6ee783eb39bc8ad3',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=d4adb35f8c"].map(path=>new URL(path,root).href);
  self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(key);
   await cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})));
@@ -168,11 +200,15 @@ if(self.registration.scope.includes('/r/')){
    }else if(req.url===root+'catalog-v1.json'){
    event.respondWith((async()=>{
     try{
-     const r=await fetch(req);
+     for(const host of orderedHosts().filter(h=>h!==staticCopy)){
+     try{
+     const r=await fetch(host+'catalog-v1.json',{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(2400)});
      if(r.ok&&Array.isArray(await r.clone().json())){
       try{await (await caches.open(key)).put(req,r.clone())}catch{}
       return r;
      }
+     }catch{}
+    }
     }catch{}
     return await caches.match(req,{cacheName:key})||Response.error();
    })());
