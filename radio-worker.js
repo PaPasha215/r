@@ -145,3 +145,39 @@ self.addEventListener('fetch',e=>{
  const id=e.request.url.slice(base.length);
  if(Object.hasOwn(files,id))e.respondWith(serveNow(id,e.request,e.clientId));
 });
+// Offline interface
+if(self.registration.scope.includes('/r/')){
+ const root=self.registration.scope,key='pirate-shell-150d0890f3861a50',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=762ef36170"].map(path=>new URL(path,root).href);
+ self.addEventListener('install',event=>event.waitUntil((async()=>{
+  const cache=await caches.open(key);
+  await cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})));
+ })()));
+ self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith('pirate-shell-')&&name!==key)await caches.delete(name)
+ })()));
+ self.addEventListener('fetch',event=>{
+  const req=event.request;
+  if(req.method!=='GET')return;
+  const url=new URL(req.url);
+  if(req.mode==='navigate'&&[root,root+'index.html'].includes(url.origin+url.pathname)){
+   event.respondWith((async()=>{
+    const local=await caches.match(root,{cacheName:key});
+    if(local)return local;
+    return fetch(req);
+   })());
+   }else if(req.url===root+'catalog-v1.json'){
+   event.respondWith((async()=>{
+    try{
+     const r=await fetch(req);
+     if(r.ok&&Array.isArray(await r.clone().json())){
+      try{await (await caches.open(key)).put(req,r.clone())}catch{}
+      return r;
+     }
+    }catch{}
+    return await caches.match(req,{cacheName:key})||Response.error();
+   })());
+  }else if(urls.slice(1).includes(req.url)){
+   event.respondWith(caches.match(req,{cacheName:key}).then(r=>r||fetch(req)));
+  }
+ });
+}
