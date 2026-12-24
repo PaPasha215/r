@@ -43,9 +43,18 @@ async function loadHead(id){
  }catch{return false}
  finally{if(!keep){clearTimeout(timer);ctrl.abort()}}
 }
-async function serveNow(id,req){
+const activeStreams=new Map();
+async function serveNow(id,req,client){
+ if(client){
+  const prev=activeStreams.get(client);
+  if(prev&&prev.id!==id)prev.controller.abort();
+  if(!prev||prev.id!==id){
+   activeStreams.set(client,{id,controller:new AbortController()});
+   if(activeStreams.size>80)activeStreams.delete(activeStreams.keys().next().value);
+  }
+ }
  if(!memory.has(id)&&Object.hasOwn(copies,id))await prime(id,true);
- return serve(id,req);
+ return serve(id,req,activeStreams.get(client)?.controller.signal);
 }
 const base=new URL('radio-audio/',self.registration.scope).href;
 const memory=new Map(),pending=new Map();
@@ -90,7 +99,7 @@ self.addEventListener('message',e=>{
   await prime(id);if(memory.has(id))e.source?.postMessage({type:'radio-ready',id});
  })));
 });
-function serve(id,request){
+function serve(id,request,signal){
  const [url,total]=files[id];let chunk=memory.get(id);
  const raw=request.headers.get('Range'),match=raw&&/^bytes=(\d+)-(\d*)$/.exec(raw);
  if(!chunk||raw&&!match)return Response.redirect(url);
@@ -100,6 +109,10 @@ function serve(id,request){
  const headers={'Content-Type':'audio/mpeg','Accept-Ranges':'bytes','Content-Length':String(end-start+1),'Cache-Control':'no-store'};
  if(match)headers['Content-Range']='bytes '+start+'-'+end+'/'+total;
  const stop=new AbortController();let reader,offset=start;
+ const began=Date.now();
+ if(signal?.aborted)stop.abort();
+ signal?.addEventListener('abort',()=>stop.abort(),{once:true});
+ request.signal?.addEventListener('abort',()=>stop.abort(),{once:true});
  const stream=new ReadableStream({
   async pull(c){
    if(offset>=chunk.length&&tails.has(chunk))chunk=await tails.get(chunk);
@@ -107,6 +120,13 @@ function serve(id,request){
     const next=Math.min(chunk.length,end+1);c.enqueue(chunk.slice(offset,next));offset=next;
    }else{
     if(!reader){
+     // Don't compete with the next selection when a listener skips immediately.
+     // For a 320 kbps stream the 128 KiB prefix lasts at least 3.27 seconds.
+     if(start===0&&chunk.length>=131072&&offset===chunk.length){
+      const ms=700-(Date.now()-began);
+      if(ms>0)await new Promise(done=>setTimeout(done,ms));
+      if(stop.signal.aborted)throw Error("cancelled");
+     }
      try{reader=(await range(id,offset,end,stop.signal)).body.getReader()}
      catch(e){if(stop.signal.aborted)throw e;reader=(await range(id,offset,end,stop.signal)).body.getReader()}
     }
@@ -123,5 +143,5 @@ function serve(id,request){
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET'||!e.request.url.startsWith(base))return;
  const id=e.request.url.slice(base.length);
- if(Object.hasOwn(files,id))e.respondWith(serveNow(id,e.request));
+ if(Object.hasOwn(files,id))e.respondWith(serveNow(id,e.request,e.clientId));
 });
