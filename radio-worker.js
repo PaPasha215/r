@@ -254,7 +254,7 @@ self.addEventListener('fetch',e=>{
 });
 // Offline interface
 if(self.registration.scope.includes('/r/')){
- const root=self.registration.scope,key='pirate-shell-0a7426ee70b8701a',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=7c0e995c25"].map(path=>new URL(path,root).href);
+ const root=self.registration.scope,key='pirate-shell-920a9deac042e47a',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=c411d4e29b"].map(path=>new URL(path,root).href);
  self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(key);
   await cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})));
