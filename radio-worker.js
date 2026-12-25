@@ -17,11 +17,14 @@ function orderedHosts(){
 }
 async function loadHead(id){
  if(!Object.hasOwn(copies,id))return false;
- const list=Object.hasOwn(modernHeads,id)?(Object.hasOwn(recentHeads,id)?modernHosts.map(h=>h.replace('b7f76782860872b6bf1f953e596b4301135e3c31','633070bf9373a8470ed51eefda317332c85f895e')):[...modernHosts]).sort((a,b)=>Number(cooldown.get(a)>Date.now())-Number(cooldown.get(b)>Date.now())):orderedHosts(),controllers=list.map(()=>new AbortController());
+ const list=Object.hasOwn(modernHeads,id)?(Object.hasOwn(recentHeads,id)?modernHosts.map(h=>h.replace('b7f76782860872b6bf1f953e596b4301135e3c31','633070bf9373a8470ed51eefda317332c85f895e')):[...modernHosts]).sort((a,b)=>Number(cooldown.get(a)>Date.now())-Number(cooldown.get(b)>Date.now())):orderedHosts();
+ // On a slow cache miss, race the same verified prefix from a byte range.
+ if(!Object.hasOwn(poolSpecs,id))list.splice(1,0,'original');
+ const controllers=list.map(()=>new AbortController());
  let won=false;
  const attempts=list.map(async(host,index)=>{
   const ctrl=controllers[index];
-  if(index)await new Promise(ok=>setTimeout(ok,index*(Object.hasOwn(modernHeads,id)?160:320)));
+  if(index)await new Promise(ok=>setTimeout(ok,host==='original'?220:Math.max(1,index-1)*(Object.hasOwn(modernHeads,id)?160:320)));
   if(won)return false;
   const success=await readHead(id,host,ctrl,()=>{
     if(won)return false;
@@ -30,7 +33,7 @@ async function loadHead(id){
     controllers.forEach(c=>{if(c!==ctrl)c.abort()});
     return true;
   });
-  if(!success&&!won)cooldown.set(host,Date.now()+45000);
+  if(!success&&!won&&host!=='original')cooldown.set(host,Date.now()+45000);
   return success;
  });
  return new Promise(resolve=>{
@@ -45,8 +48,8 @@ async function readHead(id,host,ctrl,claim){
  const timer=setTimeout(()=>ctrl.abort(),2600);
  let keep=false;
  try{
-  const r=Object.hasOwn(poolSpecs,id)?await range(id,0,163839,ctrl.signal,host===primary?'':host+'pool-v1/'+id.slice(5)+'.mp3'):await fetch(host+'first-v1/'+digest+'.bin',{priority:'high',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
-  if((r.status!==200&&!(Object.hasOwn(poolSpecs,id)&&r.status===206))||!r.body)return false;
+  const r=host==='original'?await range(id,0,Math.min(size,skip?163840:limit)-1,ctrl.signal):Object.hasOwn(poolSpecs,id)?await range(id,0,163839,ctrl.signal,host===primary?'':host+'pool-v1/'+id.slice(5)+'.mp3'):await fetch(host+'first-v1/'+digest+'.bin',{priority:'high',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
+  if((r.status!==200&&!((host==='original'||Object.hasOwn(poolSpecs,id))&&r.status===206))||!r.body)return false;
   const data=new Uint8Array(Math.min(skip?163840:limit,size)),reader=r.body.getReader();
   let offset=0;
   async function read(n){
@@ -209,7 +212,7 @@ async function prime(id,urgent=false){
 }
 self.addEventListener('message',e=>{
  if(e.data?.type!=='radio-prime'||!Array.isArray(e.data.ids))return;
- e.waitUntil(Promise.all(e.data.ids.slice(0,1).map(async id=>{
+ e.waitUntil(Promise.all(e.data.ids.slice(0,2).map(async id=>{
   if(typeof id!=='string'||!Object.hasOwn(files,id))return;
   await prime(id);if(memory.has(id))e.source?.postMessage({type:'radio-ready',id});
  })));
@@ -254,7 +257,7 @@ self.addEventListener('fetch',e=>{
 });
 // Offline interface
 if(self.registration.scope.includes('/r/')){
- const root=self.registration.scope,key='pirate-shell-237376a8d684c8a1',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=94645d6bd2"].map(path=>new URL(path,root).href);
+ const root=self.registration.scope,key='pirate-shell-76736ed829767aea',urls=["./", "manifest.webmanifest", "radio-180.png", "radio-192.png", "radio-512.png", "player.css?v=46d955d34b", "player.js?v=15340559e6"].map(path=>new URL(path,root).href);
  self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(key);
   await cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})));
